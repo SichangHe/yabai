@@ -471,11 +471,17 @@ void display_manager_focus_display(uint32_t did, uint64_t sid)
         window_manager_center_mouse(&g_window_manager, window);
         display_manager_set_active_display_id(did);
     } else {
+        //
+        // NOTE: check before warping the cursor; afterwards the active space
+        // already reports the target display, so the click was skipped and
+        // keyboard focus stayed on the old display.
+        //
+        bool needs_click = space_manager_active_space() != display_space_id(did);
         CGPoint point = display_center(did);
         CGWarpMouseCursorPosition(point);
         display_manager_set_active_display_id(did);
 
-        if (space_manager_active_space() != display_space_id(did)) {
+        if (needs_click) {
             CGPostMouseEvent(point, false, 1, true);
             CGPostMouseEvent(point, false, 1, false);
         }
