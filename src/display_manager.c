@@ -479,9 +479,16 @@ void display_manager_focus_display(uint32_t did, uint64_t sid)
         CGWarpMouseCursorPosition(point);
         display_manager_set_active_display_id(did);
 
-        if (!display_manager_focus_display_with_window_at_point(point)) {
-            CGPostMouseEvent(point, false, 1, true);
-            CGPostMouseEvent(point, false, 1, false);
+        uint32_t at_point_wid = display_manager_focus_display_with_window_at_point(point);
+        debug("%s: window at display center: %d\n", __FUNCTION__, at_point_wid);
+        if (!at_point_wid) {
+            // NOTE: CGPostMouseEvent(..) is ignored on recent macOS; post real events.
+            CGEventRef down = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseDown, point, kCGMouseButtonLeft);
+            CGEventRef up   = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseUp,   point, kCGMouseButtonLeft);
+            CGEventPost(kCGHIDEventTap, down);
+            CGEventPost(kCGHIDEventTap, up);
+            CFRelease(down);
+            CFRelease(up);
         }
     }
 }
