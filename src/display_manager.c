@@ -472,16 +472,14 @@ void display_manager_focus_display(uint32_t did, uint64_t sid)
         display_manager_set_active_display_id(did);
     } else {
         //
-        // NOTE: check before warping the cursor; afterwards the active space
-        // already reports the target display, so the click was skipped and
-        // keyboard focus stayed on the old display.
+        // NOTE: like yabai 7.0.4: focus the window under the display center,
+        // otherwise click there so the display takes keyboard focus.
         //
-        bool needs_click = space_manager_active_space() != display_space_id(did);
         CGPoint point = display_center(did);
         CGWarpMouseCursorPosition(point);
         display_manager_set_active_display_id(did);
 
-        if (needs_click) {
+        if (!display_manager_focus_display_with_window_at_point(point)) {
             CGPostMouseEvent(point, false, 1, true);
             CGPostMouseEvent(point, false, 1, false);
         }
