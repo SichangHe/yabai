@@ -405,6 +405,16 @@ static EVENT_HANDLER(APPLICATION_FRONT_SWITCHED)
         g_window_manager.focused_window_id = 0;
         g_window_manager.focused_window_psn = application->psn;
         g_mouse_state.ffm_window_id = 0;
+
+        //
+        // NOTE: some apps (e.g. sioyek) do not focus any of their windows when
+        // switched to; focus the frontmost one on the active space for them.
+        //
+        struct window *app_window = window_manager_find_focus_candidate_on_space(&g_window_manager, space_manager_active_space(), application);
+        if (app_window) {
+            debug("%s: %s has no focused window, focusing %d\n", __FUNCTION__, application->name, app_window->id);
+            window_manager_focus_window_with_raise(&app_window->application->psn, app_window->id, app_window->ref);
+        }
         return;
     }
 
@@ -422,6 +432,7 @@ static EVENT_HANDLER(APPLICATION_FRONT_SWITCHED)
     window_did_receive_focus(&g_window_manager, &g_mouse_state, window);
     event_signal_push(SIGNAL_WINDOW_FOCUSED, window);
     __atomic_store_n(&__pending_window_focus, false, __ATOMIC_RELEASE);
+    window_manager_check_pending_focus(&g_window_manager);
 }
 #pragma clang diagnostic pop
 
@@ -672,6 +683,7 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
 
     window_did_receive_focus(&g_window_manager, &g_mouse_state, window);
     event_signal_push(SIGNAL_WINDOW_FOCUSED, window);
+    window_manager_check_pending_focus(&g_window_manager);
 }
 
 static EVENT_HANDLER(WINDOW_MOVED)
@@ -1039,6 +1051,12 @@ static EVENT_HANDLER(SPACE_CHANGED)
             view_clear_flag(view, VIEW_IS_DIRTY);
         }
     }
+
+    if (g_space_manager.pending_focus_sid && g_space_manager.pending_focus_sid == g_space_manager.current_space_id) {
+        struct window *window = window_manager_find_focus_candidate_on_space(&g_window_manager, g_space_manager.current_space_id, NULL);
+        if (window) window_manager_focus_window_persistently(&g_window_manager, window);
+    }
+    g_space_manager.pending_focus_sid = 0;
 
     event_signal_push(SIGNAL_SPACE_CHANGED, NULL);
 }

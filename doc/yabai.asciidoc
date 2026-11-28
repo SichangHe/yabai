@@ -101,7 +101,8 @@ DIR_SEL     := north | east | south | west
 
 STACK_SEL   := stack.prev | stack.next | stack.first | stack.last | stack.recent | stack.<index (1-based)>
 
-WINDOW_SEL  := prev | next | first | last | recent | mouse | largest | smallest | sibling | first_nephew | second_nephew | uncle | first_cousin | second_cousin | STACK_SEL | DIR_SEL | <window id>
+// cycle_next, cycle_prev: next/previous non-excluded window on the active space, by window id, wrapping around.
+WINDOW_SEL  := prev | next | first | last | recent | mouse | cycle_next | cycle_prev | largest | smallest | sibling | first_nephew | second_nephew | uncle | first_cousin | second_cousin | STACK_SEL | DIR_SEL | <window id>
 
 DISPLAY_SEL := prev | next | first | last | recent | mouse | DIR_SEL | <arrangement index (1-based)> | LABEL
 
@@ -174,6 +175,11 @@ Global Settings
 
 *window_zoom_persist* ['<BOOL_SEL>']::
     Windows will keep their zoom-state through layout changes.
+
+*focus_exclude_apps* ['<REGEX>' | 'off']::
+  Windows of apps whose name matches this regex are never picked by *space --focus*, *cycle_next* or *cycle_prev*. +
+  After *space --focus*, yabai focuses the frontmost non-excluded window on that space and takes focus back if macOS moves it within 500ms. +
+  When an app is switched to without focusing any window, yabai focuses its frontmost window on the active space.
 
 *skip_window_focus_animation* ['<BOOL_SEL>']::
     Bypass macOS space animation when an application or window on an inactive space is focused. +

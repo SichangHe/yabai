@@ -52,6 +52,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_MOUSE_DROP_ACTION     "mouse_drop_action"
 #define COMMAND_CONFIG_EXTERNAL_BAR          "external_bar"
 #define COMMAND_CONFIG_SKIP_SPACE_ANIMATION  "skip_window_focus_animation"
+#define COMMAND_CONFIG_FOCUS_EXCLUDE_APPS    "focus_exclude_apps"
 
 #define SELECTOR_CONFIG_SPACE                "--space"
 
@@ -150,6 +151,8 @@ extern bool g_verbose;
 #define COMMAND_WINDOW_SCRATCHPAD "--scratchpad"
 
 #define ARGUMENT_WINDOW_SEL_LARGEST     "largest"
+#define ARGUMENT_WINDOW_SEL_CYCLE_NEXT  "cycle_next"
+#define ARGUMENT_WINDOW_SEL_CYCLE_PREV  "cycle_prev"
 #define ARGUMENT_WINDOW_SEL_SMALLEST    "smallest"
 #define ARGUMENT_WINDOW_SEL_SIBLING     "sibling"
 #define ARGUMENT_WINDOW_SEL_FNEPHEW     "first_nephew"
@@ -934,6 +937,14 @@ static struct selector parse_window_selector(FILE *rsp, char **message, struct w
             } else {
                 daemon_fail(rsp, "could not locate a window below the cursor.\n");
             }
+        } else if (token_equals(result.token, ARGUMENT_WINDOW_SEL_CYCLE_NEXT) || token_equals(result.token, ARGUMENT_WINDOW_SEL_CYCLE_PREV)) {
+            bool forward = token_equals(result.token, ARGUMENT_WINDOW_SEL_CYCLE_NEXT);
+            struct window *cycle_window = window_manager_find_cycle_window(&g_window_manager, space_manager_active_space(), acting_window, forward);
+            if (cycle_window) {
+                result.window = cycle_window;
+            } else {
+                daemon_fail(rsp, "could not locate another window to cycle to.\n");
+            }
         } else if (token_equals(result.token, ARGUMENT_WINDOW_SEL_LARGEST)) {
             struct window *area_window = window_manager_find_largest_managed_window(&g_space_manager, &g_window_manager);
             if (area_window) {
@@ -1262,6 +1273,27 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 g_space_manager.window_zoom_persist = true;
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_FOCUS_EXCLUDE_APPS)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", g_window_manager.focus_exclude_str ? g_window_manager.focus_exclude_str : "off");
+            } else {
+                if (g_window_manager.focus_exclude_regex_valid) regfree(&g_window_manager.focus_exclude_regex);
+                g_window_manager.focus_exclude_regex_valid = false;
+                if (g_window_manager.focus_exclude_str) free(g_window_manager.focus_exclude_str);
+                g_window_manager.focus_exclude_str = NULL;
+
+                if (!token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                    char *str = malloc(value.length + 1); memcpy(str, value.text, value.length); str[value.length] = 0;
+                    if (regcomp(&g_window_manager.focus_exclude_regex, str, REG_EXTENDED) == 0) {
+                        g_window_manager.focus_exclude_regex_valid = true;
+                        g_window_manager.focus_exclude_str = str;
+                    } else {
+                        free(str);
+                        daemon_fail(rsp, "invalid regex pattern '%.*s' for command '%.*s'\n", value.length, value.text, command.length, command.text);
+                    }
+                }
             }
         } else if (token_equals(command, COMMAND_CONFIG_SKIP_SPACE_ANIMATION)) {
             struct token value = get_token(&message);
@@ -1780,8 +1812,15 @@ static void handle_domain_space(FILE *rsp, struct token domain, char *message)
         if (token_equals(command, COMMAND_SPACE_FOCUS)) {
             struct selector selector = parse_space_selector(rsp, &message, acting_sid, false);
             if (selector.did_parse && selector.sid) {
+                g_space_manager.pending_focus_sid = selector.sid;
                 enum space_op_error result = space_manager_focus_space(selector.sid);
+                if (result != SPACE_OP_ERROR_SUCCESS) g_space_manager.pending_focus_sid = 0;
                 if (result == SPACE_OP_ERROR_SAME_SPACE) {
+                    struct window *focused_window = window_manager_focused_window(&g_window_manager);
+                    if (!focused_window || window_manager_is_window_focus_excluded(&g_window_manager, focused_window)) {
+                        struct window *window = window_manager_find_focus_candidate_on_space(&g_window_manager, selector.sid, NULL);
+                        if (window) window_manager_focus_window_persistently(&g_window_manager, window);
+                    }
                     daemon_fail(rsp, "cannot focus an already focused space.\n");
                 } else if (result == SPACE_OP_ERROR_DISPLAY_IS_ANIMATING) {
                     daemon_fail(rsp, "cannot focus space because the display is in the middle of an animation.\n");

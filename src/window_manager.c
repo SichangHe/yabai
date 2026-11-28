@@ -932,6 +932,112 @@ struct window *window_manager_find_window_on_space_by_rank_filtering_window(stru
     return result;
 }
 
+bool window_manager_is_window_focus_excluded(struct window_manager *wm, struct window *window)
+{
+    if (!wm->focus_exclude_regex_valid || !window->application->name) return false;
+    return regexec(&wm->focus_exclude_regex, window->application->name, 0, NULL, 0) == 0;
+}
+
+bool window_manager_is_window_focus_candidate(struct window_manager *wm, struct window *window)
+{
+    if (window_check_flag(window, WINDOW_MINIMIZE)) return false;
+    if (application_is_hidden(window->application)) return false;
+    if (window_manager_is_window_focus_excluded(wm, window)) return false;
+    return window_is_standard(window);
+}
+
+//
+// NOTE: space_window_list(..) is ordered front to back, so the first candidate is
+// the window on that space that was most recently in front.
+//
+struct window *window_manager_find_focus_candidate_on_space(struct window_manager *wm, uint64_t sid, struct application *application)
+{
+    int count;
+    uint32_t *window_list = space_window_list(sid, &count, false);
+    if (!window_list) return NULL;
+
+    for (int i = 0; i < count; ++i) {
+        struct window *window = window_manager_find_window(wm, window_list[i]);
+        if (!window) continue;
+        if (application && window->application != application) continue;
+        if (window_manager_is_window_focus_candidate(wm, window)) return window;
+    }
+
+    return NULL;
+}
+
+//
+// NOTE: cycle through candidate windows on a space ordered by window id, so the
+// order is stable no matter which window is focused.
+//
+struct window *window_manager_find_cycle_window(struct window_manager *wm, uint64_t sid, struct window *acting_window, bool forward)
+{
+    int count;
+    uint32_t *window_list = space_window_list(sid, &count, false);
+    if (!window_list) return NULL;
+
+    struct window *best  = NULL;
+    struct window *wrap  = NULL;
+    uint32_t acting_id = acting_window ? acting_window->id : 0;
+
+    for (int i = 0; i < count; ++i) {
+        struct window *window = window_manager_find_window(wm, window_list[i]);
+        if (!window || window->id == acting_id) continue;
+        if (!window_manager_is_window_focus_candidate(wm, window)) continue;
+
+        if (forward) {
+            if (window->id > acting_id && (!best || window->id < best->id)) best = window;
+            if (!wrap || window->id < wrap->id) wrap = window;
+        } else {
+            if (window->id < acting_id && (!best || window->id > best->id)) best = window;
+            if (!wrap || window->id > wrap->id) wrap = window;
+        }
+    }
+
+    return best ? best : wrap;
+}
+
+//
+// NOTE: macOS sometimes focuses another window right after we focus one, e.g.
+// after a space switch. Remember the window we want and take focus back on the
+// next few focus events within a short deadline, without polling.
+//
+#define PENDING_FOCUS_WINDOW_MS 500.0f
+#define PENDING_FOCUS_RETRIES   5
+
+void window_manager_focus_window_persistently(struct window_manager *wm, struct window *window)
+{
+    wm->pending_focus_wid = window->id;
+    wm->pending_focus_retries = PENDING_FOCUS_RETRIES;
+    wm->pending_focus_deadline = read_os_timer() + (uint64_t)(PENDING_FOCUS_WINDOW_MS * (read_os_freq() / 1000.0f));
+    window_manager_focus_window_with_raise(&window->application->psn, window->id, window->ref);
+}
+
+void window_manager_check_pending_focus(struct window_manager *wm)
+{
+    if (!wm->pending_focus_wid) return;
+
+    if (wm->focused_window_id == wm->pending_focus_wid ||
+        wm->pending_focus_retries <= 0 ||
+        read_os_timer() > wm->pending_focus_deadline) {
+        if (wm->focused_window_id != wm->pending_focus_wid) {
+            debug("%s: gave up refocusing %d\n", __FUNCTION__, wm->pending_focus_wid);
+            wm->pending_focus_wid = 0;
+        }
+        return;
+    }
+
+    struct window *window = window_manager_find_window(wm, wm->pending_focus_wid);
+    if (!window || window_check_flag(window, WINDOW_MINIMIZE)) {
+        wm->pending_focus_wid = 0;
+        return;
+    }
+
+    --wm->pending_focus_retries;
+    debug("%s: refocusing %d (focus went to %d)\n", __FUNCTION__, window->id, wm->focused_window_id);
+    window_manager_focus_window_with_raise(&window->application->psn, window->id, window->ref);
+}
+
 static inline bool window_manager_window_connection_is_jankyborders(int window_cid)
 {
     static char process_name[PROC_PIDPATHINFO_MAXSIZE];

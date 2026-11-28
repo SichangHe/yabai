@@ -100,6 +100,12 @@ struct window_manager
     int window_animation_easing;
     struct rgba_color insert_feedback_color;
     struct scratchpad *scratchpad_window;
+    regex_t focus_exclude_regex;
+    bool focus_exclude_regex_valid;
+    char *focus_exclude_str;
+    uint32_t pending_focus_wid;
+    uint64_t pending_focus_deadline;
+    int pending_focus_retries;
 };
 
 void window_manager_query_window_rules(FILE *rsp);
@@ -123,6 +129,12 @@ void window_manager_animate_window_list(struct window_capture *window_list, int 
 void window_manager_set_window_frame(struct window *window, float x, float y, float width, float height);
 int window_manager_find_rank_of_window_in_list(uint32_t wid, uint32_t *window_list, int window_count);
 struct window *window_manager_find_window_on_space_by_rank_filtering_window(struct window_manager *wm, uint64_t sid, int rank, uint32_t filter_wid);
+bool window_manager_is_window_focus_excluded(struct window_manager *wm, struct window *window);
+bool window_manager_is_window_focus_candidate(struct window_manager *wm, struct window *window);
+struct window *window_manager_find_focus_candidate_on_space(struct window_manager *wm, uint64_t sid, struct application *application);
+struct window *window_manager_find_cycle_window(struct window_manager *wm, uint64_t sid, struct window *acting_window, bool forward);
+void window_manager_focus_window_persistently(struct window_manager *wm, struct window *window);
+void window_manager_check_pending_focus(struct window_manager *wm);
 struct window *window_manager_find_window_at_point_filtering_window(struct window_manager *wm, CGPoint point, uint32_t filter_wid);
 struct window *window_manager_find_window_at_point(struct window_manager *wm, CGPoint point);
 struct window *window_manager_find_window_below_cursor(struct window_manager *wm);
