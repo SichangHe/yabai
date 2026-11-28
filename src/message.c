@@ -1813,6 +1813,7 @@ static void handle_domain_space(FILE *rsp, struct token domain, char *message)
             struct selector selector = parse_space_selector(rsp, &message, acting_sid, false);
             if (selector.did_parse && selector.sid) {
                 g_space_manager.pending_focus_sid = selector.sid;
+                g_space_manager.pending_focus_deadline = read_os_timer() + read_os_freq(); // 1s
                 enum space_op_error result = space_manager_focus_space(selector.sid);
                 if (result != SPACE_OP_ERROR_SUCCESS) g_space_manager.pending_focus_sid = 0;
                 if (result == SPACE_OP_ERROR_SAME_SPACE) {
@@ -2110,6 +2111,7 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
         }
 
         if (token_equals(command, COMMAND_WINDOW_FOCUS)) {
+            g_window_manager.pending_focus_wid = 0;
             struct selector selector = parse_window_selector(rsp, &message, acting_window, true);
 
             if (token_is_valid(selector.token)) {

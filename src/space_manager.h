@@ -13,6 +13,7 @@ struct space_manager
     uint64_t current_space_id;
     uint64_t last_space_id;
     uint64_t pending_focus_sid;
+    uint64_t pending_focus_deadline;
     bool did_begin;
     enum view_type layout;
     int top_padding;

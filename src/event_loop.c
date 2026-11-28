@@ -410,6 +410,11 @@ static EVENT_HANDLER(APPLICATION_FRONT_SWITCHED)
         // NOTE: some apps (e.g. sioyek) do not focus any of their windows when
         // switched to; focus the frontmost one on the active space for them.
         //
+        if (g_window_manager.pending_focus_wid) {
+            window_manager_check_pending_focus(&g_window_manager);
+            return;
+        }
+
         struct window *app_window = window_manager_find_focus_candidate_on_space(&g_window_manager, space_manager_active_space(), application);
         if (app_window) {
             debug("%s: %s has no focused window, focusing %d\n", __FUNCTION__, application->name, app_window->id);
@@ -1052,11 +1057,14 @@ static EVENT_HANDLER(SPACE_CHANGED)
         }
     }
 
+    if (g_space_manager.pending_focus_sid && read_os_timer() > g_space_manager.pending_focus_deadline) {
+        g_space_manager.pending_focus_sid = 0;
+    }
     if (g_space_manager.pending_focus_sid && g_space_manager.pending_focus_sid == g_space_manager.current_space_id) {
+        g_space_manager.pending_focus_sid = 0;
         struct window *window = window_manager_find_focus_candidate_on_space(&g_window_manager, g_space_manager.current_space_id, NULL);
         if (window) window_manager_focus_window_persistently(&g_window_manager, window);
     }
-    g_space_manager.pending_focus_sid = 0;
 
     event_signal_push(SIGNAL_SPACE_CHANGED, NULL);
 }
@@ -1149,6 +1157,9 @@ static EVENT_HANDLER(DISPLAY_RESIZED)
 
 static EVENT_HANDLER(MOUSE_DOWN)
 {
+    // NOTE: the user clicked; do not take focus back from them.
+    g_window_manager.pending_focus_wid = 0;
+
     if (mission_control_is_active())                     goto out;
     if (g_mouse_state.current_action != MOUSE_MODE_NONE) goto out;
 
